@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Adda – local, in your language</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#f4f4f4;color:#222}
+  header{background:#e8590c;color:#fff;padding:10px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:20px;margin:0;flex:1}
+  nav{display:flex;gap:6px;flex-wrap:wrap}
+  nav button{background:transparent;border:1px solid #fff9}
+  main{max-width:640px;margin:14px auto;padding:0 10px}
+  .card{background:#fff;border-radius:8px;padding:12px;margin-bottom:10px;box-shadow:0 1px 2px #0002}
+  .card.ask{border-left:4px solid #1c7ed6}
+  input,select,textarea,button{font:inherit;padding:7px 9px;border:1px solid #ccc;border-radius:6px}
+  textarea,.full{width:100%;box-sizing:border-box}
+  button{background:#e8590c;color:#fff;border:none;cursor:pointer}
+  button.ghost{background:#eee;color:#222}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+  .meta{font-size:13px;color:#666}
+  .tag{background:#fff3e6;color:#b34700;border-radius:10px;padding:1px 8px;font-size:12px}
+  .hidden{display:none}
+  a{color:inherit}
+</style>
+</head>
+<body>
+<header>
+  <h1>🏘️ Adda</h1>
+  <nav id="nav">
+    <button onclick="go('feed')" data-t="feed"></button>
+    <button onclick="go('search')" data-t="search"></button>
+    <button onclick="go('profile')" data-t="profile"></button>
+    <button onclick="logout()" data-t="logout"></button>
+  </nav>
+  <select id="lang" onchange="db.ui=this.value;save();render()">
+    <option value="en">English</option><option value="hi">हिन्दी</option>
+  </select>
+</header>
+<main id="app"></main>
+
+<script>
+// ---------- Config ----------
+const ADDAS = ["Delhi","Mumbai","Bengaluru","Kolkata","Chennai","Hyderabad","Pune","Lucknow","Jaipur","Patna"];
+const LANGS = {en:"English",hi:"हिन्दी",bn:"বাংলা",ta:"தமிழ்",te:"తెలుగు",mr:"मराठी"};
+
+// UI text in two languages (feature: language-first UI)
+const T = {
+  en:{welcome:"Welcome to Adda",tagline:"Your neighbourhood, in your language.",username:"Username",password:"Password (min 6)",name:"Display name",
+      ireadin:"I read",login:"Log in",signup:"Sign up",needacc:"New here? Sign up",haveacc:"Have an account? Log in",
+      badu:"Username: 3–20 letters, numbers or _",badp:"Password must be at least 6 characters",taken:"Username taken",wrong:"Wrong username or password",
+      feed:"Feed",search:"Discover",profile:"Profile",logout:"Logout",myadda:"My Adda",ask:"Ask Adda",all:"All India",
+      empty:"Nothing here yet. Be the first to post!",whats:"What's happening in your area?",askq:"This is a question for my area",
+      post:"Post",question:"Question",helpful:"Helpful",helpfulhint:"Mark as genuinely useful. Ranks the feed and builds the author's trust score.",
+      comment:"Write a comment…",send:"Send",searchph:"Search people, posts or cities…",people:"People",posts:"Posts",
+      popular:"Active Addas",suggested:"People in your Adda",trust:"Helpful votes received",bio:"Bio",save:"Save",reads:"Reads",editp:"Edit profile"},
+  hi:{welcome:"अड्डा में स्वागत है",tagline:"आपका मोहल्ला, आपकी भाषा में।",username:"यूज़रनेम",password:"पासवर्ड (कम से कम 6)",name:"नाम",
+      ireadin:"मैं पढ़ता/पढ़ती हूँ",login:"लॉग इन",signup:"साइन अप",needacc:"नए हैं? साइन अप करें",haveacc:"खाता है? लॉग इन करें",
+      badu:"यूज़रनेम: 3–20 अक्षर, अंक या _",badp:"पासवर्ड कम से कम 6 अक्षर का हो",taken:"यूज़रनेम पहले से है",wrong:"गलत यूज़रनेम या पासवर्ड",
+      feed:"फ़ीड",search:"खोजें",profile:"प्रोफ़ाइल",logout:"लॉग आउट",myadda:"मेरा अड्डा",ask:"अड्डे से पूछें",all:"पूरा भारत",
+      empty:"अभी कुछ नहीं है। पहली पोस्ट आप करें!",whats:"आपके इलाके में क्या चल रहा है?",askq:"यह मेरे इलाके के लिए सवाल है",
+      post:"पोस्ट",question:"सवाल",helpful:"काम का",helpfulhint:"सच में उपयोगी पोस्ट को चिह्नित करें। इससे फ़ीड की रैंकिंग और लेखक का भरोसा स्कोर बनता है।",
+      comment:"टिप्पणी लिखें…",send:"भेजें",searchph:"लोग, पोस्ट या शहर खोजें…",people:"लोग",posts:"पोस्ट",
+      popular:"सक्रिय अड्डे",suggested:"आपके अड्डे के लोग",trust:"मिले 'काम का' वोट",bio:"परिचय",save:"सेव करें",reads:"पढ़ते हैं",editp:"प्रोफ़ाइल बदलें"}
+};
+
+// ---------- Storage (localStorage acts as the database for the demo) ----------
+function fresh(){ return {users:{},posts:[],me:null,ui:"en"}; }
+function load(){ try { return JSON.parse(localStorage.getItem("adda")) || fresh(); } catch(e){ return fresh(); } }
+function save(){ try { localStorage.setItem("adda", JSON.stringify(db)); } catch(e){} }
+let db = load();
+
+// Seed demo content on first run so the feed isn't empty
+if (!Object.keys(db.users).length) {
+  const now = Date.now(), H = 36e5;
+  [["rahul_del","Rahul","Delhi",["hi","en"]],["priya_blr","Priya","Bengaluru",["en","ta"]],["ananya_kol","Ananya","Kolkata",["bn","en"]]]
+    .forEach(([u,name,adda,langs]) => db.users[u] = {u,name,adda,langs,bio:"Demo user",pass:null,ts:now});
+  const P = (uid,text,lang,adda,type,ago,helpful=[]) => db.posts.push({id:uid+ago,uid,text,lang,adda,type,likes:[],helpful,comments:[],ts:now-ago*H});
+  P("rahul_del","लाजपत नगर मार्केट में आज शाम 6 बजे तक पानी की सप्लाई बंद रहेगी। सब पहले से पानी भर लें।","hi","Delhi","post",2,["priya_blr"]);
+  P("rahul_del","Any good, affordable maths tutor near Saket for class 10?","en","Delhi","ask",5);
+  P("priya_blr","Which BMTC route is fastest from Koramangala to Whitefield in the morning?","en","Bengaluru","ask",1);
+  P("ananya_kol","আজ সন্ধ্যায় পাড়ার মাঠে ফুটবল খেলা আছে, সবাই আসুন!","bn","Kolkata","post",3);
+  save();
+}
+
+// ---------- Helpers ----------
+const $ = s => document.querySelector(s);
+const t = k => (T[db.ui] || T.en)[k] || T.en[k] || k;
+const me = () => db.users[db.me];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago = ts => { const m = Math.floor((Date.now()-ts)/6e4); return m<60 ? m+"m" : m<1440 ? Math.floor(m/60)+"h" : Math.floor(m/1440)+"d"; };
+async function hash(s){ // passwords are never stored in plain text
+  if (!crypto.subtle) return "x" + [...s].reduce((a,c)=>(a*31+c.charCodeAt(0))|0,7);
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+
+// ---------- Routing ----------
+let view = "feed", tab = "adda", viewUser = null, authMode = "login", q = "";
+function go(v, arg){ view = v; if (v==="profile") viewUser = arg || db.me; render(); }
+function logout(){ db.me = null; save(); render(); }
+
+function render(){
+  $("#lang").value = db.ui;
+  document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
+  $("#nav").classList.toggle("hidden", !db.me);
+  if (!db.me) return renderAuth();
+  ({feed:renderFeed, search:renderSearch, profile:renderProfile})[view]();
+}
+
+// ---------- Auth ----------
+function renderAuth(){
+  const su = authMode === "signup";
+  $("#app").innerHTML = `<div class="card"><h2>${t("welcome")}</h2><p class="meta">${t("tagline")}</p>
+    <div class="row"><input id="u" placeholder="${t("username")}"><input id="p" type="password" placeholder="${t("password")}"></div>
+    ${su ? `<div class="row"><input id="n" placeholder="${t("name")}">
+      <select id="a">${ADDAS.map(a=>`<option>${a}</option>`).join("")}</select></div>
+      <div class="row">${t("ireadin")}: ${Object.entries(LANGS).map(([k,v])=>`<label><input type="checkbox" name="rl" value="${k}" ${k==="en"||k==="hi"?"checked":""}> ${v}</label>`).join(" ")}</div>` : ""}
+    <div class="row"><button onclick="auth()">${t(authMode)}</button>
+      <a href="#" onclick="authMode='${su?"login":"signup"}';render();return false">${t(su?"haveacc":"needacc")}</a></div>
+    <p id="err" class="meta" style="color:#c00"></p></div>`;
+}
+async function auth(){
+  const u = $("#u").value.trim().toLowerCase(), p = $("#p").value;
+  const err = k => $("#err").textContent = t(k);
+  if (!/^[a-z0-9_]{3,20}$/.test(u)) return err("badu");
+  if (p.length < 6) return err("badp");
+  const h = await hash(u + ":" + p); // salted with username
+  if (authMode === "signup") {
+    if (db.users[u]) return err("taken");
+    const langs = [...document.querySelectorAll("[name=rl]:checked")].map(x=>x.value);
+    db.users[u] = {u, name:$("#n").value.trim()||u, pass:h, adda:$("#a").value, langs:langs.length?langs:["en"], bio:"", ts:Date.now()};
+  } else if (!db.users[u] || db.users[u].pass !== h) return err("wrong");
+  db.me = u; save(); go("feed");
+}
+
+// ---------- Feed ----------
+// Ranking: helpful votes count 3x a like, and older posts decay over time
+const score = p => (1 + p.likes.length + 3*p.helpful.length) / Math.pow((Date.now()-p.ts)/36e5 + 2, 1.3);
+
+function renderFeed(){
+  const m = me();
+  let posts = db.posts.filter(p => m.langs.includes(p.lang) || p.uid === m.u); // only languages you read
+  if (tab === "adda") posts = posts.filter(p => p.adda === m.adda);
+  if (tab === "ask")  posts = posts.filter(p => p.adda === m.adda && p.type === "ask");
+  posts.sort((a,b) => score(b) - score(a));
+  $("#app").innerHTML = composer() +
+    `<div class="row">${["adda","ask","all"].map(x=>`<button class="${tab===x?"":"ghost"}" onclick="tab='${x}';render()">${x==="adda"?t("myadda")+": "+esc(m.adda):t(x)}</button>`).join("")}</div>` +
+    (posts.map(postHTML).join("") || `<p class="meta">${t("empty")}</p>`);
+}
+
+function composer(){
+  return `<div class="card"><textarea id="txt" rows="3" maxlength="500" placeholder="${t("whats")}"></textarea>
+    <div class="row"><select id="pl">${Object.entries(LANGS).map(([k,v])=>`<option value="${k}" ${k===db.ui?"selected":""}>${v}</option>`).join("")}</select>
+    <label><input type="checkbox" id="ask"> ${t("askq")}</label>
+    <span class="meta">📍 ${esc(me().adda)}</span><button onclick="publish()">${t("post")}</button></div></div>`;
+}
+
+function publish(){
+  const text = $("#txt").value.trim(); if (!text) return;
+  db.posts.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), uid:db.me, text, lang:$("#pl").value,
+    adda:me().adda, type:$("#ask").checked?"ask":"post", likes:[], helpful:[], comments:[], ts:Date.now()});
+  save(); render();
+}
+
+function postHTML(p){
+  const u = db.users[p.uid] || {name:"?",u:p.uid}, mine = a => a.includes(db.me);
+  return `<div class="card ${p.type==="ask"?"ask":""}">
+    <div class="meta"><a href="#" onclick="go('profile','${u.u}');return false"><b>${esc(u.name)}</b> @${u.u}</a> · ${ago(p.ts)}
+      <span class="tag">📍${esc(p.adda)}</span> <span class="tag">${LANGS[p.lang]}</span>${p.type==="ask"?` <span class="tag">❓${t("question")}</span>`:""}</div>
+    <p style="white-space:pre-wrap">${esc(p.text)}</p>
+    <div class="row">
+      <button class="ghost" onclick="react('${p.id}','likes')">${mine(p.likes)?"❤️":"🤍"} ${p.likes.length}</button>
+      ${p.uid!==db.me?`<button class="ghost" title="${t("helpfulhint")}" onclick="react('${p.id}','helpful')">${mine(p.helpful)?"✅":"☑️"} ${t("helpful")} ${p.helpful.length}</button>`:`<span class="meta">✅ ${p.helpful.length}</span>`}
+      ${p.uid===db.me?`<button class="ghost" onclick="del('${p.id}')">🗑</button>`:""}
+    </div>
+    ${p.comments.map(c=>`<div class="meta">💬 <b>${esc((db.users[c.uid]||{}).name||c.uid)}</b>: ${esc(c.text)}</div>`).join("")}
+    <div class="row"><input id="c${p.id}" class="full" style="flex:1;width:auto" placeholder="${t("comment")}">
+      <button class="ghost" onclick="comment('${p.id}')">${t("send")}</button></div></div>`;
+}
+
+const find = id => db.posts.find(p => p.id === id);
+function react(id, kind){ // toggle like / helpful
+  const arr = find(id)[kind], i = arr.indexOf(db.me);
+  i < 0 ? arr.push(db.me) : arr.splice(i,1); save(); render();
+}
+function comment(id){
+  const text = $("#c"+id).value.trim(); if (!text) return;
+  find(id).comments.push({uid:db.me, text:text.slice(0,300), ts:Date.now()}); save(); render();
+}
+function del(id){ db.posts = db.posts.filter(p => !(p.id===id && p.uid===db.me)); save(); render(); }
+
+// ---------- Discover / Search ----------
+function renderSearch(){
+  $("#app").innerHTML = `<div class="card"><input id="q" class="full" placeholder="${t("searchph")}" value="${esc(q)}"
+    oninput="q=this.value;results()"></div><div id="res"></div>`;
+  results(); $("#q").focus();
+}
+function results(){
+  const s = q.trim().toLowerCase(), m = me();
+  if (!s) { // Discovery when the search box is empty
+    const counts = {}; db.posts.forEach(p => counts[p.adda] = (counts[p.adda]||0)+1);
+    const near = Object.values(db.users).filter(u => u.adda===m.adda && u.u!==m.u);
+    $("#res").innerHTML = `<div class="card"><b>${t("popular")}</b><div class="row">${Object.entries(counts).sort((a,b)=>b[1]-a[1])
+        .map(([a,n])=>`<button class="ghost" onclick="q='${a}';renderSearch()">📍${a} (${n})</button>`).join("")}</div></div>
+      <div class="card"><b>${t("suggested")}</b>${near.map(userRow).join("") || "<p class='meta'>—</p>"}</div>`;
+    return;
+  }
+  const users = Object.values(db.users).filter(u => (u.u+" "+u.name+" "+u.adda).toLowerCase().includes(s));
+  const posts = db.posts.filter(p => (p.text+" "+p.adda).toLowerCase().includes(s)).sort((a,b)=>b.ts-a.ts);
+  $("#res").innerHTML = `<div class="card"><b>${t("people")}</b>${users.map(userRow).join("") || "<p class='meta'>—</p>"}</div>
+    <h4>${t("posts")}</h4>${posts.map(postHTML).join("") || "<p class='meta'>—</p>"}`;
+}
+const userRow = u => `<div class="row"><a href="#" onclick="go('profile','${u.u}');return false"><b>${esc(u.name)}</b> @${u.u}</a><span class="tag">📍${esc(u.adda)}</span></div>`;
+
+// ---------- Profile ----------
+function renderProfile(){
+  const u = db.users[viewUser]; if (!u) return go("feed");
+  const posts = db.posts.filter(p => p.uid === u.u).sort((a,b)=>b.ts-a.ts);
+  const trust = posts.reduce((n,p) => n + p.helpful.length, 0); // trust score = helpful votes earned
+  const isMe = u.u === db.me;
+  $("#app").innerHTML = `<div class="card"><h2>${esc(u.name)} <span class="meta">@${u.u}</span></h2>
+    <div class="row"><span class="tag">📍${esc(u.adda)}</span><span class="meta">${t("reads")}: ${u.langs.map(l=>LANGS[l]).join(", ")}</span></div>
+    <p>${esc(u.bio || "")}</p><p class="meta">✅ ${t("trust")}: <b>${trust}</b> · ${t("posts")}: ${posts.length}</p>
+    ${isMe ? `<details><summary>${t("editp")}</summary>
+      <div class="row"><input id="eb" class="full" maxlength="160" placeholder="${t("bio")}" value="${esc(u.bio||"")}"></div>
+      <div class="row"><select id="ea">${ADDAS.map(a=>`<option ${a===u.adda?"selected":""}>${a}</option>`).join("")}</select>
+      <button onclick="saveProfile()">${t("save")}</button></div></details>` : ""}
+  </div>${posts.map(postHTML).join("")}`;
+}
+function saveProfile(){ const u = me(); u.bio = $("#eb").value.trim(); u.adda = $("#ea").value; save(); render(); }
+
+render();
+</script>
+</body>
+</html>
